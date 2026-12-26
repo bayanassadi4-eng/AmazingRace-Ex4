@@ -1,0 +1,26 @@
+# Only the files listed here go to GitHub.
+# Everything else in this folder (old versions, private recordings) stays local.
+/*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/drive_final.py
+!/web_app.py
+
+!/docs/
+!/simulator/
+/simulator/*
+!/simulator/simulate_board.py
+!/simulator/board_map.npz
+!/tests/
+/tests/*
+!/tests/test_drive.py
+!/results/
+/results/*
+!/results/run_original.mp4
+!/results/run_overlay.mp4
+!/results/run_commands.csv
+
+__pycache__/
+*.pyc
+.env
