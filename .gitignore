@@ -21,6 +21,14 @@
 !/results/run_original.mp4
 !/results/run_overlay.mp4
 !/results/run_commands.csv
+!/results/race2_original.mp4
+!/results/race2_overlay.mp4
+!/results/race2_commands.csv
+!/results/race3_original.mp4
+!/results/race3_overlay.mp4
+!/results/race3_commands.csv
+!/results/simulation.mp4
+!/results/simulation.csv
 
 __pycache__/
 *.pyc
