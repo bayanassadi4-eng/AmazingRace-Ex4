@@ -65,11 +65,26 @@ python drive_final.py --trial --seconds 60
 
 ### From a phone
 
+The car's Wi-Fi may accept only one device, so the phone connects to the laptop:
+
+1. Connect the laptop to the car's Wi-Fi.
+2. Turn on the laptop's hotspot, and connect the phone to the network it prints:
+```
+powershell -ExecutionPolicy Bypass -File phone_hotspot.ps1
+```
+3. Start the phone page. A QR code opens; scan it with the phone's camera:
 ```
 python web_app.py --seconds 60
 ```
 
-Open the printed address on a phone in the same Wi-Fi. The page shows the live picture with START and STOP buttons. If the phone disconnects during a run, the car stops.
+The page shows the live picture with START and STOP buttons. If the phone disconnects during a run, the car stops.
+
+To open the same page in the laptop's own browser, without a phone:
+```
+python web_app.py --here --seconds 60
+```
+
+If the page does not load on the phone, the Windows firewall is blocking it: allow Python, or port 8000, for incoming connections. This needs an administrator account.
 
 ### Without the car
 
@@ -183,6 +198,7 @@ In the simulation the black lines are 1.00 away. A good simulated lap does not p
 - The sharp left bend is the hardest place, because the car turns less to the left than to the right.
 - A stuttering video makes the lap slower. Keep the laptop close to the board.
 - Steering commands go up to ±100. With ±45 the car could not turn tightly enough for our board.
+- The phone page showed the real car's live picture in a laptop browser. Our recorded tests of its START and STOP buttons used a simulated camera. On one laptop the Windows firewall blocked the phone.
 - If the camera is bumped and its angle changes, distances are wrong and driving gets worse.
 - `drive_final.py` still contains parts of an earlier lane tracker that are no longer used.
 

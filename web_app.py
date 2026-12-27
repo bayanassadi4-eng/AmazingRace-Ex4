@@ -2,21 +2,26 @@
 
     python web_app.py --seconds 60
 
-Open the printed address on a phone that is on the same Wi-Fi as the laptop.
+The car's Wi-Fi may accept only one device. Then keep the laptop on the car's
+Wi-Fi, connect the phone to the laptop with its USB cable, turn on the phone's
+hotspot (USB tethering) and open the printed address on the phone.
 The driving code is drive_final.py, unchanged: START is its key "1" and STOP is
 its SPACE key. The keyboard of the laptop keeps working and always wins.
 If the phone goes away during a run (locked, out of range), the car stops.
 """
 import argparse
 import json
+import os
 import secrets
 import socket
 import threading
 import time
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 import cv2 as cv
+import numpy as np
 
 import drive_final as car
 
@@ -109,6 +114,8 @@ class Remote:
             self.last_run = report[0] if report else 'stopped'
 
     def text(self):
+        if self.jpeg is None:
+            return 'Waiting for the car camera...'
         if self.running:
             return 'Driving'
         return ('Last run: ' + self.last_run) if self.last_run else 'Press START when the picture says READY'
@@ -186,11 +193,47 @@ def my_address():
         s.close()
 
 
+def addresses():
+    """All addresses under which a phone may reach this laptop, best guess first."""
+    try:
+        found = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        found = []
+    names = {'172.20.10.': 'iPhone cable', '192.168.42.': 'Android cable', '192.168.137.': 'laptop hotspot',
+             '172.16.11.': 'car Wi-Fi'}
+    rows = []
+    for address in dict.fromkeys(found + [my_address()]):
+        if not address.startswith(('127.', '169.254.')):
+            name = next((n for start, n in names.items() if address.startswith(start)), 'other network')
+            rows.append((name, address))
+    order = list(names.values())
+    order.insert(3, 'other network')
+    return sorted(rows, key=lambda row: order.index(row[0]))
+
+
+def show_code(name, link):
+    """Open a picture with a QR code: point the phone's camera at it."""
+    code = cv.QRCodeEncoder.create().encode(link)
+    side = code.shape[0] * (600 // code.shape[0])
+    code = cv.resize(code, (side, side), interpolation=cv.INTER_NEAREST)
+    page = np.full((side + 190, side + 120), 255, np.uint8)
+    page[40:40 + side, 60:60 + side] = code
+    for i, text in enumerate((f'Phone on: {name}', 'Scan with the phone camera', link)):
+        cv.putText(page, text, (60, side + 85 + 35 * i), cv.FONT_HERSHEY_SIMPLEX, .75, 0, 2, cv.LINE_AA)
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'phone_qr.png')
+    try:
+        if cv.imwrite(path, page) and hasattr(os, 'startfile'):
+            os.startfile(path)                        # Windows opens it like a photo
+    except OSError as error:
+        print('Could not open the QR code:', error)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument('--seconds', type=int, default=60)
     p.add_argument('--pace', type=float, help='wanted speed, 0.3 to 4; default 2.4')
     p.add_argument('--port', type=int, default=8000)
+    p.add_argument('--here', action='store_true', help='open the page in the browser of this laptop')
     a = p.parse_args()
     if not 1 <= a.seconds <= 90:
         raise SystemExit('--seconds must be 1..90')
@@ -202,7 +245,15 @@ def main():
     server = ThreadingHTTPServer(('0.0.0.0', a.port), handler(remote, token))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f'\nOpen on the phone:  http://{my_address()}:{a.port}/?k={token}\n')
+    rows = addresses()
+    print('\nOpen on the phone:' if rows else '\nNo network yet. Connect the phone and start again.')
+    for name, address in rows:
+        print(f'  {name + ":":16s} http://{address}:{a.port}/?k={token}')
+    print()
+    if a.here:
+        webbrowser.open(f'http://127.0.0.1:{a.port}/?k={token}')
+    elif rows:
+        show_code(rows[0][0], f'http://{rows[0][1]}:{a.port}/?k={token}')
     try:
         while not remote.quit:                        # one round = preview + one run
             car.live(cfg, True, a.seconds)
