@@ -56,3 +56,7 @@ We connected to the DonkeyCar simulator from Python and used it for the first ca
 - https://cyberbotics.com/
 - https://carla.org/
 - https://github.com/duckietown/gym-duckietown
+
+## 5. Final Decision
+
+After the first experiments with DonkeyCar we wrote our own small simulator, `simulator/simulate_board.py`. DonkeyCar's tracks, camera view and car behaviour were too different from ours. Our simulator uses a map of the real board, the same camera view, and the turning strength, delay and speed measured on the real car, so the same driving code runs in it unchanged.

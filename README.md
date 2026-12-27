@@ -2,27 +2,34 @@
 
 An autonomous mini RC car. A laptop reads the car's live camera, finds the road with OpenCV, and sends steering and speed commands back over Wi-Fi. Nobody touches the controls during a run.
 
-![What the program sees in a bend](docs/overlay.jpg)
+![One real lap, from above and from the car's camera](docs/demo.gif)
+
+*One real lap, three times faster than real time. Top: the board from above. Bottom: the car's camera with the line the program found.*
 
 ## Result
 
-The requirement is one lap in under 60 seconds. In the run shown here the car completed **two laps in under 60 seconds, about 27 seconds each**, without crossing the black lines.
+The requirement is one lap in under 60 seconds. In this run the car drove for 60 seconds on its own and completed **two laps, 29 and 25 seconds**, without touching the black lines.
 
-| Real run on 27 December | Direction | Lap | Run |
-|---|---|---|---|
-| 15:27 | clockwise | about 26 s | 60 s, two laps |
-| 15:29 (the videos below) | counter-clockwise | about 27 s | 60 s, two laps |
-| 16:23, video stuttering | clockwise | about 32 s | 60 s, almost two laps |
-
-The first two runs used the version just before the final one. The final version adds one thing: it drives calmly while the video stutters. An earlier run at 15:26 left the board during such a stutter, which is why we added it. The 16:23 run used the final version.
+**Watch the full run: [`results/run_both_views.mp4`](results/run_both_views.mp4)** – both cameras in one video, at the same moment.
 
 | File | Content |
 |---|---|
-| [`results/run_overlay.mp4`](results/run_overlay.mp4) | The run with the detected line, steering and speed drawn on it |
-| [`results/run_original.mp4`](results/run_original.mp4) | The same run from the car's camera |
+| [`results/run_both_views.mp4`](results/run_both_views.mp4) | The view from above and the car's camera together, at real speed |
+| [`results/run_overlay.mp4`](results/run_overlay.mp4) | The car's camera with the detected line, steering and speed drawn on it |
+| [`results/run_original.mp4`](results/run_original.mp4) | The car's camera without drawings |
 | [`results/run_commands.csv`](results/run_commands.csv) | Time, frame, wheel and power for every video frame |
 
-The room above the floor is blurred in both videos for privacy. The program itself worked on the full picture. The overlay was drawn after the run, from the recording and the logged commands.
+All four files show the same run (27 December, 18:06, default settings). The two cameras were lined up by comparing the car's turns in both videos. People in the background of the car's camera are blurred for privacy; the program itself worked on the full picture. The overlay was drawn after the run, from the recording and the logged commands.
+
+Other real runs on the same day:
+
+| Run | Direction | Lap | Result |
+|---|---|---|---|
+| 15:27 | clockwise | about 26 s | 60 s, two laps |
+| 15:29 | counter-clockwise | about 27 s | 60 s, two laps |
+| 16:23, video stuttering | clockwise | about 32 s | 60 s, almost two laps |
+
+The 15:27 and 15:29 runs used the version just before the final one. The final version adds one thing: it drives calmly while the video stutters. An earlier run at 15:26 left the board during such a stutter, which is why we added it.
 
 ## Run it
 
@@ -55,6 +62,8 @@ python -m unittest discover tests           run the tests
 ```
 
 ## How it works
+
+![What the program sees in a bend](docs/overlay.jpg)
 
 1. **Find the marks.** Black marks on the white board are separated by size, darkness and colour, so carpet, furniture and yellow room light rarely confuse it. Short marks are dashes and long ones are the solid black lines.
 2. **Picture to floor.** A flat-floor camera model turns pixels into positions on the board. The unit is one lane width.
@@ -133,6 +142,7 @@ The black lines are 1.00 away. A good simulated lap does not prove a good real o
 
 ## Known limits
 
+- The final version is tuned for our board: white, with short dashes. On other boards (pink, or with long dashes far apart) it does not drive reliably.
 - The car follows the **dashed line between the lanes**, so it drives on both sides of it.
 - The sharp left bend is the hardest place, because the car turns less to the left than to the right.
 - A stuttering video makes the lap slower. Keep the laptop close to the board.

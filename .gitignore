@@ -17,6 +17,7 @@
 !/tests/test_drive.py
 !/results/
 /results/*
+!/results/run_both_views.mp4
 !/results/run_original.mp4
 !/results/run_overlay.mp4
 !/results/run_commands.csv
