@@ -2,7 +2,7 @@
 
   python drive_final.py                         live preview, never sends a packet
   python drive_final.py --trial --seconds 60    preview, then key 1 starts one run
-  python drive_final.py --trial --pace 1.5      slower run (default pace is 2)
+  python drive_final.py --trial --pace 1        slower run (default pace is 2.4)
   python drive_final.py --video run.mp4 --log run.txt    offline replay (no car)
 
 SPACE / Q / ESC stops at any time.
@@ -51,7 +51,8 @@ DEFAULTS = dict(
     entry_bias=0.1,          # move this far outward before a bend, in W (0 = off)
     max_left=100, max_right=100,   # largest commands sent. 45 was too little for these bends;
                              # the car's own app steers much further (its 100% setting)
-    pace=2.0,                # wanted speed, lane widths per second (--pace)
+    fast=2.9,                # wanted speed on straights (--fast)
+    pace=2.4,                # wanted speed, lane widths per second (--pace)
     power_max=45,            # the motor never gets more than this
     power_straight=19, power_curve=17,   # start values; the camera corrects them
 )
@@ -521,6 +522,7 @@ class Pilot:
         self.solid = np.empty((0, 3))        # black line points: x, z, time seen
         self.stuck = 0.0                     # last time the car was seen moving
         self.began = 0.0                     # when the car started to move
+        self.last_picture, self.calm_until = None, -1e9      # video stutter
         self.later = 0.0                     # steering planned after this one
         self.back = None                     # (since, side): coming back over a black line
         self.reached = -1e9                  # last time a reachable dash was known
@@ -583,7 +585,7 @@ class Pilot:
             return
         last = past[-1]
         dt = stamp - last[0]
-        if dt > .13:
+        if dt > .2:
             return
         # an accelerating car: look around the last known speed, but widely
         low = max(0.0, self.rough - 3.0)
@@ -661,28 +663,39 @@ class Pilot:
         lock = min(1.0, abs(command - cfg['trim']) / 90)
         soon = max(lock, min(1.0, abs(self.later - cfg['trim']) / 90))
         straight = self.info.get('phase') == 'STRAIGHT'
-        goal = cfg['pace'] * (1.2 if straight else 1.0 - BRAKE * soon)
+        goal = max(cfg['fast'], cfg['pace'] * 1.2) if straight else cfg['pace'] * (1.0 - BRAKE * soon)
         if self.info.get('dashes', 9) < 3:           # short view: slower
             goal = min(goal, 1.0)
+        # The video stutters: we see the road late, so drive calmly until the
+        # pictures come regularly again.
+        if self.last_picture is not None and stamp - self.last_picture > LATE:
+            self.calm_until = stamp + .4
+        self.last_picture = stamp
+        calm = stamp < self.calm_until
+        if calm:
+            goal = min(goal, CALM)
         goal = min(goal, .8 + 1.5 * (stamp - self.began))     # soft start
         dt = min(max(stamp - self.power_time, 0), .2) if self.power_time else 0
         self.power_time = stamp
         self.goal = goal
         # power that usually gives this speed (v57 runs: 17 -> 0.4, 19 -> 0.8),
         # then corrected by the measured speed
-        start = 16.5 + 1.5 * lock + PUSH * goal
+        start = 16.5 + LOCK_PUSH * lock + PUSH * goal
         _, moving = self.applied(stamp - cfg['delay'])
         if not moving:
             self.extra, self.began = 0.0, stamp
         elif stamp - self.pace_time < .4:
             error = max(-1.0, min(1.0, goal - self.pace))
+            if calm or stamp - self.pace_time > .09:     # old speed value: never add power
+                error = min(error, 0.0)
+                self.extra = min(self.extra, 1.0)
             self.extra += GAS * (1 if error > 0 else 2) * error * dt    # brake faster than speed up
         else:                                        # speed unknown: careful
-            likely = max(.2, (self.motor - 16.5 - 1.5 * lock) / PUSH)     # from the motor power
+            likely = max(.2, (self.motor - 16.5 - LOCK_PUSH * lock) / PUSH)     # from the motor power
             self.pace += (likely - self.pace) * min(1, 3 * dt)
             self.rough = self.pace
             self.extra -= max(self.extra, 0) * min(1, 3 * dt)
-            start = min(start, 19.0)
+            start = min(start, 19.0 + LOCK_PUSH * lock * .5)
         self.extra = max(-6.0, min(8.0, self.extra))
         value = start + self.extra + 2.5 * max(-3, min(.5, goal - self.pace))
         if self.pace > .15 or not moving:
@@ -692,7 +705,7 @@ class Pilot:
         self.motor = max(14.0, min(float(cfg['power_max']), value))
 
     def step(self, img, stamp):
-        """V58. Returns (command or None, state).
+        """Returns (command or None, state).
 
         1. OK     follow the DASHED line, as far as it can be seen.
         2. BLACK  no dash known: use the solid black line, stay one lane width
@@ -732,8 +745,9 @@ class Pilot:
                     break
             else:
                 self.dashes.append([x, z, stamp])
-        self.dashes = [q for q in self.dashes if stamp - q[2] < (12 if q[1] < 2 else 1) and q[1] > -rear
-                       and math.hypot(q[0], q[1]) < 4.6
+        # far dashes jump about: use them only from the newest picture
+        self.dashes = [q for q in self.dashes if stamp - q[2] < (12 if q[1] < 2 else 1 if q[1] < 3.5 else .01)
+                       and q[1] > -rear and math.hypot(q[0], q[1]) < 7.5
                        and not (stamp - q[2] > .6 and self.in_view(q))]
         # black line: what is seen now, plus the part that slid under the picture
         old = self.solid
@@ -769,7 +783,8 @@ class Pilot:
             path, near = self.ahead_of_time(stamp, path, black)
             keep = np.nonzero(path[:, 1] > -rear)[0]          # already driven past
             path = path[keep[0]:] if len(keep) and len(path) - keep[0] >= 2 else path[-2:]
-            command, route, later = plan(cfg, path, near, last)
+            close = path[np.r_[True, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1)) < 3.6]]
+            command, route, later = plan(cfg, close if len(close) > 1 else path[:2], near, last)
             state = 'OK'
         elif self.command is not None and self.back is not None:
             command = cfg['max_right'] if self.back[1] > 0 else -cfg['max_left']
@@ -792,7 +807,7 @@ class Pilot:
         self.command, self.command_time = command, stamp
         self.memory.path = route                               # for the obstacle check
         turning = (abs(command - cfg['trim']) >= 12 or state != 'OK'
-                   or any(abs(q[0]) > .35 for q in ahead if q[1] < 2.4))   # bend ahead
+                   or any(abs(q[0]) > .35 for q in ahead if q[1] < SEE))   # bend ahead
         self.info = dict(phase='CURVE' if turning else 'STRAIGHT', target=route[-1],
                          dashes=len(ahead), k_near=0.0, k_far=0.0, error=0.0, saturated=command in (cfg['max_right'], -cfg['max_left']),
                          lines=f'DASHES {len(ahead)} BLACK {len(solid)}', quality=1.0)
@@ -1037,7 +1052,7 @@ class Pilot:
             side = 'RIGHT' if value > 2 else 'LEFT' if value < -2 else 'STRAIGHT'
             full = self.cfg['max_right'] - self.cfg['trim'] if value > 0 else self.cfg['max_left'] + self.cfg['trim']
             text = f'STEER {side} {min(100, abs(value) / full * 100):.0f}%'
-        cv.putText(out, f'V58  {state}  {text}', (12, 27), 0, .75, color, 2, cv.LINE_AA)
+        cv.putText(out, f'{state}  {text}', (12, 27), 0, .75, color, 2, cv.LINE_AA)
         cv.putText(out, f"{'dashed line lost: guided by black line' if state in ('BLACK', 'RETURN') else 'following dashed line'}: {len(points)} dashes   speed {self.pace:.2f} (wanted {self.goal:.2f})   power {self.motor:.1f}",
                    (12, 55), 0, .55, (255, 255, 255), 1, cv.LINE_AA)
         return out
@@ -1063,23 +1078,43 @@ def dark_boxes(img):
     for c in cv.findContours(m, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE)[0]:
         x, y, w, h = cv.boundingRect(c)
         if y + h >= 65 and x < 650 and x + w > 150 and (x > 4 and x + w < 796 or y + h > 120) and h >= 37 and w >= 39:
-            yield x, y + 245, w, h
+            # lower edge of the patch itself, not of the box around it
+            part = m[y:y + h, x:x + w] > 0
+            columns = np.linspace(0, w - 1, 25).astype(int)
+            columns = columns[part[:, columns].any(0)]
+            low = h - 1 - part[::-1, columns].argmax(0)
+            yield np.c_[columns + x, low + y + 245]
+
+
+def behind_line(road, spot, solid):
+    """Is there a solid black line between this place on the road and the spot?"""
+    if not len(solid):
+        return False
+    way = np.linspace(road, spot, 20)
+    return bool((np.linalg.norm(way[:, None] - solid[None], axis=2).min(1) < .07).any())
 
 
 def hazard(pilot, img):
     """Red marker, or a dark obstacle close to the planned path."""
-    if detect_red(img):
-        return 'RED MARKER'
     path = pilot.memory.path
-    for x, y, w, h in dark_boxes(img):
+    red = detect_red(img)
+    if red:
+        x, y, w, h = red
+        spot = pilot.cam.to_ground([(x + w / 2, min(y + h, 449))])[0]
+        # red things on the other side of the black line are not on the road
+        if path is None or not behind_line(np.array([0.0, .2]), spot, pilot.solid[:, :2]):
+            return 'RED MARKER'
+    for edge in dark_boxes(img):
         if path is None:
             return 'DARK PATCH'
-        base = pilot.cam.to_ground([(u, y + h - 1) for u in np.linspace(x, x + w, 7)])
+        base = pilot.cam.to_ground(edge)
         base = base[(base[:, 1] > 0) & (base[:, 1] < 2.5)]
         near = path[(path[:, 1] > 0) & (path[:, 1] < 2.8)]
         if len(base) and len(near):
-            gap = np.linalg.norm(base[:, None] - near[None], axis=2).min()
-            if gap < .55:
+            gap = np.linalg.norm(base[:, None] - near[None], axis=2)
+            i, j = np.unravel_index(int(np.argmin(gap)), gap.shape)
+            # a dark floor or furniture behind the black line is not on the road
+            if gap[i, j] < .55 and not behind_line(near[j], base[i], pilot.solid[:, :2]):
                 return 'DARK PATCH'
     return ''
 
@@ -1097,7 +1132,8 @@ def find_paint(pilot, img):
     n, lab, stats, _ = cv.connectedComponentsWithStats(mask[250:], 8)
     stats[:, 1] += 250
     lab = np.vstack([np.zeros((250, 800), lab.dtype), lab])
-    dashes, solid = [], []
+    dashes, solid, sure = [], [], []
+    white = float(np.percentile(gray[270::6, ::6], 70))       # brightness of the board
     for i in range(1, n):
         x, y, w, h, area = stats[i]
         if y + h < 266 or w < 5:
@@ -1121,11 +1157,20 @@ def find_paint(pilot, img):
         warm = float(img[y0:y1, x0:x1, 2][ring].mean() - img[y0:y1, x0:x1, 0][ring].mean()) / floor
         thick = area / max(w, h)
         long = max(w, h) > 150
-        # Really black, or: greyer because it is thin and far away. The second
-        # kind counts only on the smooth white board, never on the rough
-        # yellowish carpet.
-        if not (core < .15 or core < BLACK and (thick > 6 or long)
-                or core < FAINT and rough < ROUGH and warm < .09):
+        # Dashes keep a clean bar shape. Patches of carpet or floor do not.
+        bar = False
+        if not long:
+            hull = cv.contourArea(cv.convexHull(cv.findNonZero(mark)))
+            bar = area > .85 * hull
+        # Grey because the car is fast and the picture is blurred
+        blurred = (thick > 6 and core < .52 and rough < .22 and warm < .06 and floor > .7 * white
+                   and (long or bar and min(w, h) >= 8))
+        # Grey because it is thin and far away: only on the smooth white board.
+        # Yellow room light also makes the board yellowish, so then the mark must
+        # be a clean bar on a bright floor.
+        far = (core < FAINT and rough < ROUGH
+               and (warm < .09 or warm < .3 and bar and rough < .05 and floor > .9 * white))
+        if not (core < .15 or core < BLACK and (thick > 6 or long) or far or blurred):
             continue
         ys, xs = np.nonzero(part)
         low = ys + y0 >= 262
@@ -1134,24 +1179,30 @@ def find_paint(pilot, img):
         ys, xs = ys[low], xs[low]
         pts = cam.to_ground(np.c_[xs + x0, ys + y0].astype(float))
         size = math.hypot(*(np.ptp(pts, axis=0)))
-        if size < .75:
+        if size < .95:
             cx, cz = pts.mean(0) if thick > 6 else cam.to_ground([(xs.mean() + x0, ys.mean() + y0)])[0]
-            if .3 < cz < FAR and abs(cx) < 3.0 and size > .08:
+            if .3 < cz < FAR and abs(cx) < 4.5 and size > .08:
                 dashes.append((float(cx), float(cz)))
+                if (cz < 1.6 and thick > 9 and size > .18 and bar and x > 2 and x + w < 798 and y + h < 448):
+                    sure.append(dashes[-1])          # large and clear: counts alone
         elif size > 1.0 and thick < 6 + .3 * (y + h / 2 - 262):      # not furniture
-            pts = pts[(pts[:, 1] < FAR) & (np.abs(pts[:, 0]) < 2.9)]
+            pts = pts[(pts[:, 1] < 4.2) & (np.abs(pts[:, 0]) < 2.9)]
             if len(pts):
                 solid.append(np.unique(np.round(pts / .08).astype(int), axis=0) * .08)
     old = [q[:2] for q in pilot.dashes]
     # a dash counts next to another one, or where one was already known
     good = [p for p in dashes if any(.12 < math.dist(p, q) < .85 for q in dashes)
-            or any(math.dist(p, q) < .25 for q in old)]
+            or p in sure or any(math.dist(p, q) < .25 for q in old)]
     return good, (np.vstack(solid) if solid else np.empty((0, 2)))
 
 
-FAR, FAINT, ROUGH = 4.2, .55, .08
+FAR, FAINT, ROUGH = 6.5, .55, .08
 DS = .15             # step of the planned drive, lane widths
-BRAKE = .35          # part of the speed taken away for the tightest bend
+SEE = 2.4            # a bend inside this distance ends the straight
+BRAKE = .45          # part of the speed taken away for the tightest bend
+LATE = .11           # seconds between pictures that count as a stutter (normal: .05)
+CALM = 1.1           # speed while the video stutters
+LOCK_PUSH = 2.2      # extra motor power with the wheels fully turned
 PUSH = 2.6           # motor power for each wanted 1 W/s
 GAS = 2.0            # motor power per second for each missing 1 W/s
 WIDER = 0.           # lane widths to the outside before a bend
@@ -1344,6 +1395,8 @@ def run_test(sock, readings, cancel, report, log, seconds, pilot):
                 angle += max(-SLEW, min(SLEW, command - angle))
             if now - stamp > .25:            # old picture: slow until a new one comes
                 power = min(power, 17)
+            elif now - stamp > .17:
+                power = min(power, 19)
             carry += power
             power = int(carry)               # 17.5 is sent as 17, 18, 17, 18 ...
             carry -= power
@@ -1436,7 +1489,7 @@ def live(cfg, trial, seconds):
                         if ok:
                             frames.append((ts, jpg))
             ready = (len(steady) == 8 and None not in steady and not problem
-                     and max(steady) - min(steady) <= 10 and monotonic() - last <= AGE)
+                     and max(steady) - min(steady) <= 25 and monotonic() - last <= AGE)
             message = problem or ('READY - press 1' if ready and trial else
                                   'READY (preview only)' if ready else 'WAIT')
             if job:
@@ -1777,7 +1830,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument('--trial', action='store_true')
     p.add_argument('--seconds', type=int, default=8)
-    p.add_argument('--pace', type=float, help='wanted speed, 0.3 (slow) to 4 (very fast); default 2')
+    p.add_argument('--pace', type=float, help='wanted speed, 0.3 (slow) to 4 (very fast); default 2.4')
     p.add_argument('--max-steer', type=int, choices=range(45, 111), metavar='45..110',
                    help='largest steering command (default 100). Use less if the steering buzzes or clicks')
     p.add_argument('--video')

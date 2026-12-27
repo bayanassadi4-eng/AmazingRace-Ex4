@@ -6,7 +6,15 @@ An autonomous mini RC car. A laptop reads the car's live camera, finds the road 
 
 ## Result
 
-In our best recorded run the car drove for 60 seconds without stopping and completed about **two laps, 30 seconds each**. The requirement is one lap in under 60 seconds.
+The requirement is one lap in under 60 seconds. In the run shown here the car completed **two laps in under 60 seconds, about 27 seconds each**, without crossing the black lines.
+
+| Real run on 27 December | Direction | Lap | Run |
+|---|---|---|---|
+| 15:27 | clockwise | about 26 s | 60 s, two laps |
+| 15:29 (the videos below) | counter-clockwise | about 27 s | 60 s, two laps |
+| 16:23, video stuttering | clockwise | about 32 s | 60 s, almost two laps |
+
+The first two runs used the version just before the final one. The final version adds one thing: it drives calmly while the video stutters. An earlier run at 15:26 left the board during such a stutter, which is why we added it. The 16:23 run used the final version.
 
 | File | Content |
 |---|---|
@@ -29,7 +37,7 @@ python drive_final.py --trial --seconds 60
 2. Wait until the window says **READY**, then press **1**.
 3. **SPACE** stops the car at any time. Stay next to it.
 
-`--pace 1.5` drives slower, `--pace 3` faster. The default is 2.
+`--pace 1.3` drives slower and is the safest choice. The default is 2.4.
 
 ### From a phone
 
@@ -48,12 +56,12 @@ python -m unittest discover tests           run the tests
 
 ## How it works
 
-1. **Find the marks.** Black marks on the white board are separated by size, darkness and colour, so carpet and furniture are ignored. Short marks are dashes and long ones are the solid black lines.
+1. **Find the marks.** Black marks on the white board are separated by size, darkness and colour, so carpet, furniture and yellow room light rarely confuse it. Short marks are dashes and long ones are the solid black lines.
 2. **Picture to floor.** A flat-floor camera model turns pixels into positions on the board. The unit is one lane width.
 3. **Remember.** In sharp bends the dashes leave the picture. They are remembered and moved along with the car.
 4. **Plan.** The program tries hundreds of possible drives, each inside the car's real turning limits, and picks the one that stays closest to the dashed line and away from the black lines.
 5. **Look ahead in time.** The picture is old by the time its command reaches the wheels, so the plan starts from where the car will be by then.
-6. **Control the speed.** Speed is measured from how the dashes move. The car slows down for bends and speeds up on straights.
+6. **Control the speed.** Speed is measured from how the dashes move. The car slows down for bends and speeds up on straights. When the video stutters, it slows down until the pictures come regularly again.
 7. **Line lost?** The car slows down and uses the solid black line, or keeps turning the way the road was bending, until it sees the dashes again.
 
 ```mermaid
@@ -117,9 +125,9 @@ Simulated lap at the default pace:
 
 | Simulated car | Lap | Largest distance from the dashed line |
 |---|---|---|
-| As measured | 27 s | 0.41 lane widths |
-| Stronger motor | 25 s | 0.29 |
-| Weaker steering, more delay | 27 s | 0.62 |
+| As measured | 24 s | 0.38 lane widths |
+| Stronger motor | 23 s | 0.25 |
+| Weaker steering, more delay | 26 s | 0.40 |
 
 The black lines are 1.00 away. A good simulated lap does not prove a good real one.
 
@@ -127,7 +135,7 @@ The black lines are 1.00 away. A good simulated lap does not prove a good real o
 
 - The car follows the **dashed line between the lanes**, so it drives on both sides of it.
 - The sharp left bend is the hardest place, because the car turns less to the left than to the right.
-- At `--pace 3` the car left the track in some runs.
+- A stuttering video makes the lap slower. Keep the laptop close to the board.
 - Steering commands go up to ±100. With ±45 the car could not turn tightly enough for our board.
 - If the camera is bumped and its angle changes, distances are wrong and driving gets worse.
 - `drive_final.py` still contains parts of an earlier lane tracker that are no longer used.

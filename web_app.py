@@ -189,7 +189,7 @@ def my_address():
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument('--seconds', type=int, default=60)
-    p.add_argument('--pace', type=float, help='wanted speed, 0.3 to 4; default 2')
+    p.add_argument('--pace', type=float, help='wanted speed, 0.3 to 4; default 2.4')
     p.add_argument('--port', type=int, default=8000)
     a = p.parse_args()
     if not 1 <= a.seconds <= 90:
