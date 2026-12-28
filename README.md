@@ -74,10 +74,12 @@ powershell -ExecutionPolicy Bypass -File phone_hotspot.ps1
 ```
 3. Start the phone page. A QR code opens; scan it with the phone's camera:
 ```
-python web_app.py --seconds 60
+python web_app.py --seconds 60 --pace 1.3
 ```
 
 The page shows the live picture with START and STOP buttons. If the phone disconnects during a run, the car stops.
+
+**Tested with the real car on 28 December:** we started it twice from the phone. It followed the dashed line for the 10 seconds we had set ([overlay](results/phone_run_overlay.mp4) · [original](results/phone_run_original.mp4) · [CSV](results/phone_run_commands.csv)). The second time it stopped by itself after 8 seconds, because a small red object was on the road.
 
 To open the same page in the laptop's own browser, without a phone:
 ```
@@ -198,7 +200,7 @@ In the simulation the black lines are 1.00 away. A good simulated lap does not p
 - The sharp left bend is the hardest place, because the car turns less to the left than to the right.
 - A stuttering video makes the lap slower. Keep the laptop close to the board.
 - Steering commands go up to ±100. With ±45 the car could not turn tightly enough for our board.
-- The phone page showed the real car's live picture in a laptop browser. Our recorded tests of its START and STOP buttons used a simulated camera. On one laptop the Windows firewall blocked the phone.
+- While the phone is connected through the laptop's hotspot the video is slower, so use a slow pace (`--pace 1.3`). The recorded phone runs ended by the timer and by a safety stop; the STOP button itself was recorded only with a simulated camera.
 - If the camera is bumped and its angle changes, distances are wrong and driving gets worse.
 - `drive_final.py` still contains parts of an earlier lane tracker that are no longer used.
 
